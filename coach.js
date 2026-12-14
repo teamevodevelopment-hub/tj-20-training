@@ -42,8 +42,8 @@ function choices(){
  if(dt<=today()){
   fields.weight=['Weight on '+dt,30,350,'kg']
   fields.eaten=['Tiffin eaten on '+dt+' · replace logged total',0,300,'g protein']
-  fields.shake=['Office whey · replace logged total',0,60,'g protein']
-  fields.night=['Evening whey · replace logged total',0,60,'g protein']
+  if(!prepping()||dt>='2026-12-20')fields.shake=['Office whey · replace logged total',0,60,'g protein']
+  if(!prepping())fields.night=['Evening whey · replace logged total',0,60,'g protein']
   fields.energy=['Energy',1,5,'/ 5']
   fields.smokes=['Cigarettes',0,100,'today']
  }
@@ -151,9 +151,20 @@ function applyDraft(){
  catch{D=JSON.parse(old);alert('Storage full. Changes cancelled.')}
  render()
 }
+function prepList(row,shake){
+ const items=[
+ ['2026-12-15','Omega-3',()=>row(1,'9:30 AM · Omega-3','After breakfast · 1 softgel if label matches')],
+ ['2026-12-17','Super Greens',()=>row(3,'Noon · Super Greens','Optional · start with ½ scoop in water. Increase only if tolerated, up to the label serving.')],
+ ['2026-12-20','Whey isolate',()=>shake('shake','3 PM')],
+ ['2026-12-23','Creatine',()=>row(0,'3 PM · Creatine','5 g once daily · mix with whey or water')]
+ ]
+ const active=items.filter(a=>dt>=a[0]),future=items.filter(a=>dt<a[0])
+ return '<h2>Today’s routine</h2><section>'+(active.length?active.map(a=>a[2]()).join(''):'<p>Nothing due today. Start tomorrow after breakfast.</p>')+'</section>'+(future.length?'<h2>Coming up</h2><section>'+future.map(a=>'<p><b class=accent>'+nice(a[0])+'</b> · Add '+a[1]+'</p>').join('')+'</section>':'')+'<small>Log only what you take. Follow the product labels and skip anything you don’t tolerate. Never double up for a missed day.</small>'
+}
 function routine(){
  const row=(slot,title,hint)=>line(title,"toggle('sup"+slot+"')",hint,tick(r['sup'+slot]))
  const shake=(slot,time)=>line(time+" · Whey isolate","meal('"+slot+"')",r.food?.[slot]!=null?r.food[slot]+' g protein logged':slot==='night'?(sum()>=D.goal?'Goal met · skip if not needed':'Check food first · optional 27 g'):'27 g protein · one serving',tick(r.food?.[slot]!=null))
+ if(prepping())return prepList(row,shake)
  return '<h2>Daily routine</h2><section>'+row(1,'9:30 AM · Omega-3','After breakfast · 1 softgel if label matches')+row(3,'Noon · Super Greens','Optional · up to 1 labelled scoop in water')+shake('shake','3 PM')+row(0,'3 PM · Creatine','5 g once daily, including rest days · with the shake or water')+shake('night','9:30 PM')+'<details><summary>Optional supplements</summary><p>Log only what you took. Verify labels and medication interactions with your pharmacist. Greens do not replace vegetables. Review multivitamin overlap and beta-carotene if you smoke before combining. Check with a clinician before creatine if you have kidney concerns.</p>'+row(2,'Multivitamin','No daily reminder · review first')+'</details></section>'
 }
 function safetyCard(){
