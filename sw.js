@@ -1,4 +1,4 @@
-const cache='tj-shell-3',files=['./','./style.css','./iron.svg','./key.js','./moves.js','./app.js','./manifest.webmanifest','./icon.png']
+const cache='tj-shell-4',files=['./','./style.css','./iron.svg','./key.js','./moves.js','./app.js','./manifest.webmanifest','./icon.png']
 self.addEventListener('install',e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(files)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(Promise.all([self.clients.claim(),caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('tj-shell-')&&k!==cache).map(k=>caches.delete(k))))])))
 self.addEventListener('fetch',e=>{if(new URL(e.request.url).origin===location.origin)e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(hit=>hit||fetch(e.request)))})
