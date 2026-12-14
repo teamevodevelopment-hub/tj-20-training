@@ -160,7 +160,7 @@ function safetyCard(){
  return '<details><summary>Readiness & recovery</summary><p>Use an easy warm-up and try a light practice set on unfamiliar equipment. Keep 2–3 reps in reserve after the gradual return. Rest longer if you need to. Stop for pain, dizziness or unusual fatigue. Never chase sweat.</p><p>Get persistent morning fatigue and upper-back pain assessed. Avoid heat if sweating is unusually low in heat or strenuous exercise until medically evaluated.</p><p>For conditioning, use a pace that allows conversation. Recovery days are optional. If soreness interferes with work, rest and repeat the previous level. Skip missed sessions instead of doubling up.</p></details>'
 }
 function formatPlan(){
- return Array.from({length:182},(_,i)=>{const k=plus(D.start,i),d=D.days[k];return d?.rest?'rest':sessions[d?.type||schedule(i).type]?'strength':i%7===6?'rest':'optional'})
+ return Array.from({length:182},(_,i)=>{const k=plus(D.start,i),d=D.days[k];return d?.rest?'rest':sessions[d?.type||schedule(i).type]?'strength':i%7===sundayOffset()?'rest':'optional'})
 }
 
 let dictation=null

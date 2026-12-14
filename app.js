@@ -1,6 +1,17 @@
 const $=s=>document.querySelector(s),main=$('main'),modal=$('dialog'),nav=$('nav'),storage='tj.v1'
 const date=d=>[d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-'),pad=n=>String(n).padStart(2,'0'),day=s=>new Date(s+'T12:00:00'),plus=(s,n)=>{let d=day(s);d.setDate(d.getDate()+n);return date(d)},diff=(a,b)=>Math.round((day(a)-day(b))/86400000),today=()=>date(new Date()),nice=s=>day(s).toLocaleDateString('en-CA',{month:'short',day:'numeric'}),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
-let D=JSON.parse(localStorage.getItem(storage)||'null')||{start:plus(today(),new Date().getDay()===0?1:1-new Date().getDay()),gym:'19:45',goal:120,advance:false,days:{},unit:'lb',name:'TJ',voice:false}
+let D=JSON.parse(localStorage.getItem(storage)||'null')||{start:'2027-01-01',gym:'19:45',goal:120,advance:false,days:{},unit:'lb',name:'TJ',voice:false}
+// One-time migration. Keep existing records at their original dates.
+if(!D.jan2027){
+ D.start='2027-01-01'
+ D.jan2027=true
+ D.repeat={}
+ try{localStorage.setItem(storage,JSON.stringify(D))}catch{}
+}
+const friday=()=>day(D.start).getDay()===5
+const sundayOffset=()=>friday()?2:6
+const daySlot=i=>friday()?[0,1,6,2,3,4,5][i%7]:i%7
+const endDate=()=>plus(D.start,181)
 let ix=nowIndex(),page=0,week,wd,dt,r,kind,plan,sets,minutes,timer=0,menu=['Today','Train','Fuel','Progress','Coach']
 function nowIndex(){return Math.max(0,Math.min(181,diff(today(),D.start)))}
 function save(){if('caches' in window){let a=D.days[today()]||{};caches.open('tj-coach').then(c=>c.put('./status',new Response(JSON.stringify({day:today(),checked:!!(a.done||a.rest||a.arrived),rest:a.rest,night:a.food?.night!=null,met:Object.values(a.food||{}).reduce((x,y)=>x+y,0)>=D.goal,omega:a.sup1,greens:a.sup3,creatine:a.sup0})))).catch(()=>{})}try{localStorage.setItem(storage,JSON.stringify(D))}catch{alert('Storage full. Export a backup in Coach before closing.')}}
@@ -76,8 +87,8 @@ function rampInfo(){
 }
 function schedule(i){
  const w=Math.floor(i/7), stage=level(w),split=stage>=8&&D.advance
- if(stage<6)return {type:introNames[i%7],count:stage===0?1:2,stage,light:true}
- const type=(split?['Upper 1','Lower 1','Cardio A','Upper 2','Lower 2','Cardio B','Recovery']:['Full A','Bike mix','Full B','Cross train','Full C','Easy spin','Recovery'])[i%7]
+ if(stage<6)return {type:introNames[daySlot(i)],count:stage===0?1:2,stage,light:true}
+ const type=split&&friday()?['Upper 1','Cardio A','Recovery','Lower 1','Upper 2','Cardio B','Lower 2'][i%7]:(split?['Upper 1','Lower 1','Cardio A','Upper 2','Lower 2','Cardio B','Recovery']:['Full A','Bike mix','Full B','Cross train','Full C','Easy spin','Recovery'])[daySlot(i)]
  const light=[7,15,21,25].includes(stage)
  return {type,count:light||w<2?2:3,min:55,light}
 }
@@ -85,13 +96,13 @@ function context(){
  week=Math.floor(ix/7);wd=ix%7;dt=plus(D.start,ix);r=D.days[dt]??={}
  let z=schedule(ix)
  const logged=r.done||Object.keys(r).some(k=>k.startsWith('log')&&r[k])
- const intro=wd!==6&&((!logged&&z.stage!=null)||r.stage!=null)
+ const intro=wd!==sundayOffset()&&((!logged&&z.stage!=null)||r.stage!=null)
  const stage=r.stage??z.stage
  kind=(['Easy walk','Easy ride'].includes(r.type)&&!r.done&&!r['log0-0']?z.type:r.type)||z.type;sets=r.count||z.count;minutes=z.min
  if(intro){
-  kind=introNames[wd]
+  kind=introNames[daySlot(ix)]
   sets=stage===0?1:2
-  const ids=introPlan(stage,wd)
+  const ids=introPlan(stage,daySlot(ix))
   plan=ids.map(([base,qty],i)=>{
    const count=qty?1:stage===0?1:stage===1&&i>1||stage===2&&i>2||stage===3&&i>4?1:2
    const swap=r.stage===stage?r['swap'+i]:undefined
@@ -129,24 +140,31 @@ context();if(draft&&(!validActions(draft.actions)||dt!==draft.date))draft=null
 nav.innerHTML=menu.map((n,i)=>btn(icon(i)+n,'go('+i+','+(i===0?'nowIndex()':'ix')+')',i===page?'accent':'')).join('')
 main.innerHTML='<header><div class=brand><em>◢</em> TJ <b>2.0</b></div><div>'+btn(icon(5),'reminders()','','aria-label="Reminders"')+' '+btn(icon(6),'settings()','','aria-label="Settings"')+'</div></header>'+[home,train,fuel,progress,coach][page]()
 }
-function calendar(){return `<div class=row>${btn('‹','go(page,ix-7)','',week?'aria-label="Previous week"':'disabled')} ${btn('Week '+(week+1)+' / 26 · '+nice(plus(dt,-wd))+' ▾','weeks()','link')}${btn('›','go(page,ix+7)','',week===25?'disabled':'aria-label="Next week"')}</div><div class=week>${Array.from('MTWTFSS',(l,j)=>{let k=plus(dt,j-wd);return btn('<span>'+l+'</span>'+day(k).getDate()+'<i></i>','go(page,'+(ix+j-wd)+')',j===wd?'selected':D.days[k]?.done?'finished':'','aria-label="'+k+'"')}).join('')}</div>`}
+function calendar(){return `<div class=row>${btn('‹','go(page,ix-7)','',week?'aria-label="Previous week"':'disabled')} ${btn('Week '+(week+1)+' / 26 · '+nice(plus(dt,-wd))+' ▾','weeks()','link')}${btn('›','go(page,ix+7)','',week===25?'disabled':'aria-label="Next week"')}</div><div class=week>${Array.from(friday()?'FSSMTWT':'MTWTFSS',(l,j)=>{let k=plus(dt,j-wd);return btn('<span>'+l+'</span>'+day(k).getDate()+'<i></i>','go(page,'+(ix+j-wd)+')',j===wd?'selected':D.days[k]?.done?'finished':'','aria-label="'+k+'"')}).join('')}</div>`}
 function weeks(){popup('Your 26 weeks',Array.from({length:26},(_,w)=>line('Week '+(w+1)+' · '+phases[phase(w)],'go(page,'+w*7+')',nice(plus(D.start,w*7))+' – '+nice(plus(D.start,w*7+6)))).join(''))}
 function phase(w){return [4,8,12,16,22,26].findIndex(n=>w<n)}
 function clock(m){m=(m+1440)%1440;return (Math.floor(m/60)%12||12)+':'+pad(m%60)+(m>=720?' PM':' AM')}
 function gym(){return Number(D.gym.slice(0,2))*60+Number(D.gym.slice(3))}
 function score(){
-let pts=(r.done||r.rest||wd===6&&r.review?35:0)+Math.min(25,Math.round(25*sum()/D.goal))+(r.review?10:0)+(r.smokes!=null?10:0)+(r.sleep!=null?10:0)+(r.food?.lunch!=null?10:0)
+let pts=(r.done||r.rest||wd===sundayOffset()&&r.review?35:0)+Math.min(25,Math.round(25*sum()/D.goal))+(r.review?10:0)+(r.smokes!=null?10:0)+(r.sleep!=null?10:0)+(r.food?.lunch!=null?10:0)
 return '<section><div class=row><strong>Daily consistency</strong><b>'+pts+' / 100</b></div>'+bar(pts,100)+'<small style="margin-top:9px">Training or recovery 35 · Protein 25 · Lunch, check-in, sleep and smoking log 10 each</small></section>'
 }
 function introText(){
- return wd%2?'Optional easy machines. Keep the resistance low and chat comfortably. Rest instead if you are sore.':'Easy pace. Leave about four reps in reserve. No extra sets today. If soreness interferes with work, take a rest day.'
+ return daySlot(ix)%2?'Optional easy machines. Keep the resistance low and chat comfortably. Rest instead if you are sore.':'Easy pace. Leave about four reps in reserve. No extra sets today. If soreness interferes with work, take a rest day.'
+}
+function season(){
+ const remaining=diff(D.start,today()),left=diff(endDate(),today())
+ const range=nice(D.start)+' – '+nice(endDate())+', '+day(endDate()).getFullYear()
+ if(remaining>0)return '<section><strong class=accent>'+range+'</strong><h2>Starts in '+remaining+' '+(remaining===1?'day':'days')+'</h2><p>Preview your plan below. No sessions due yet. NutriBox is optional.</p>'+btn('Preview first workout','go(1,0)','wide')+'</section>'
+ if(ix===181||left<0)return '<section><strong class=accent>'+range+'</strong><h2>Final review</h2><p>Compare your weight, waist, energy and strength with the first week.</p>'+btn('Review progress','go(3,181)','primary')+'</section>'
+ return '<p class=accent>'+range+' · '+left+' days to review</p>'
 }
 function home(){let n=Array.from({length:7},(_,j)=>D.days[plus(dt,j-wd)]).filter(d=>d?.done&&sessions[d.type]&&!d.short).length, title=(r.rest?'Rest logged':r.short?'Short spin':kind).replace(/^Full /,"Full body ").split(' '),first=title.shift(),tim=duration()
-return `<h1>${dt===today()?'Today':day(dt).toLocaleDateString('en-CA',{weekday:'long'})}, ${esc(D.name)}.</h1><p>${phases[phase(week)]} · Day ${ix+1} of 182 ${dt!==today()?' · '+nice(dt):''}</p>${calendar()}
+return season()+`<h1>${dt===today()?'Today':day(dt).toLocaleDateString('en-CA',{weekday:'long'})}, ${esc(D.name)}.</h1><p>${phases[phase(week)]} · Day ${ix+1} of 182 ${dt!==today()?' · '+nice(dt):''}</p>${calendar()}
 <article class=hero><strong>● &nbsp; ${status()}</strong><h1>${first}<br>${title.join(' ')}</h1><p>${plan.length?clock(gym())+' &nbsp;·&nbsp; ~'+tim+' min':'Sunday check-in'}</p>${btn((plan.length?(r.done?'Review':r.started?'Resume':'View')+' workout':'Weekly review')+'<b>→</b>',plan.length?'go(1)':'go(3)')}</article>
 <div class=grid><section onclick="go(2)"><strong>Protein</strong><span class=big>${sum()}</span> <small style="display:inline">/ ${D.goal} g</small>${bar(sum(),D.goal)}</section><section onclick="go(3)"><strong>Lift days</strong><span class=big>${n}</span> <small style="display:inline">/ ${level(week)>=8&&D.advance?4:3} this week</small>${bar(n,level(week)>=8&&D.advance?4:3)}</section></div>
-<h2>Daily game plan</h2><section>${wd===6?line('Weigh in','metrics()','Before exercise or heat',tick(r.weight)):''}${line('Lunch break','go(2)','1:00 PM · Grab something easy',tick(r.food?.lunch))}${plan.length?line('Gym check-in','checkin()',clock(gym()-10)+' · Time to leave',tick(r.arrived||r.done)):''}${line('Evening check-in','metrics()','Sleep, energy & smoking',tick(r.review))}</section>${routine()}${score()}${note()}`}
-function note(){return '<p class=tip><b class=accent>TJ 2.0 &nbsp; / &nbsp; </b>'+ (r.done?'You showed up. Keep that promise again next session.':r.rest?'Recovery logged. Pick your next session and pack your bag.':plan.length&&!sessions[kind]?'Optional day. Rest is a valid choice.':wd===6?'Look at what you did this week. What made it easier to show up?':'Bro, give me the warm-up. Then decide how much you have in the tank.')+'</p>'}
+<h2>Daily game plan</h2><section>${ix===0||ix===181||wd===sundayOffset()?line(ix===0?'Baseline check':ix===181?'Final check':'Weigh in','metrics()','Before exercise or heat',tick(r.weight)):''}${line('Lunch break','go(2)','1:00 PM · Grab something easy',tick(r.food?.lunch))}${plan.length?line('Gym check-in','checkin()',clock(gym()-10)+' · Time to leave',tick(r.arrived||r.done)):''}${line('Evening check-in','metrics()','Sleep, energy & smoking',tick(r.review))}</section>${routine()}${score()}${note()}`}
+function note(){if(today()<D.start)return '<p class=tip>Preview only. Your first workout opens on '+nice(D.start)+'.</p>';return '<p class=tip><b class=accent>TJ 2.0 &nbsp; / &nbsp; </b>'+ (r.done?'You showed up. Keep that promise again next session.':r.rest?'Recovery logged. Pick your next session and pack your bag.':plan.length&&!sessions[kind]?'Optional day. Rest is a valid choice.':wd===sundayOffset()?'Look at what you did this week. What made it easier to show up?':'Bro, give me the warm-up. Then decide how much you have in the tank.')+'</p>'}
 function allowed(){if(dt>today()){alert('This is a preview. Logging opens on '+nice(dt)+'.');return false}return true}
 function checkin(){if(!plan.length||r.done||r.rest)return go(1);popup(plan.length&&!sessions[kind]?'Optional easy session':'Are you at the gym yet?',`<p>${plan.length&&!sessions[kind]?'Take the day off if you need it.':'Five minutes away, bro. What’s the move?'}</p>${line('I’m here','arrive()')}${line('Leaving now','go(1);startTimer(300)')}${line('Low motivation','shortSession()','10 easy bike minutes. Showing up counts.')}${line('Exhausted, unwell or in pain','restDay()','Skip training. Stop if anything hurts.')}`)}
 function arrive(){if(!allowed())return;r.arrived=true;start();go(1)}
@@ -244,7 +262,7 @@ const fields={weight:'Weight (kg)',waist:'Waist (cm)',arm:'Upper arm (cm)',chest
 function metrics(){popup('Check-in · '+nice(dt),`<p>Sunday weigh-in before exercise or heat. Leave any measurement blank to skip.</p><form onsubmit="record(event)">${Object.entries(fields).map(([k,l])=>`<label>${l}<input type=number name=${k} step="${k==='smokes'||['energy','stress','after'].includes(k)?1:0.1}" inputmode=decimal min="${['energy','stress','after','weight'].includes(k)?1:0}" max="${k==='sleep'?24:['energy','stress','after'].includes(k)?5:999}" value="${r[k]??''}"></label>`).join('')}<label>What helped today?<input name=memo maxlength=250 value="${esc(r.memo)}"></label>${btn('Save check-in','','primary')}</form>`)}
 function record(e){e.preventDefault();if(!allowed())return;for(let [k,v] of new FormData(e.target))r[k]=v===''?undefined:k==='memo'?v:+v;r.review=true;save();go(3)}
 function progress(){
-let keys=logs(),weights=keys.filter(k=>D.days[k].weight),last=weights.at(-1),weekdays=Array.from({length:7},(_,j)=>D.days[plus(dt,j-wd)]||{}),all=keys.filter(k=>D.days[k].done),lift=wins().filter(k=>!D.days[k].short&&k>=D.start&&k<plus(D.start,28)).length
+let keys=logs(),weights=keys.filter(k=>k>=D.start&&k<=endDate()&&D.days[k].weight),last=weights.at(-1),weekdays=Array.from({length:7},(_,j)=>D.days[plus(dt,j-wd)]||{}),all=keys.filter(k=>D.days[k].done),lift=wins().filter(k=>!D.days[k].short&&k>=D.start&&k<plus(D.start,28)).length
 let cov={},times=weekdays.filter(d=>d.done).length
 for(let d of weekdays)for(let data of Object.values(d))if(data?.move!=null)for(let muscle of lifts[data.move][1].split(' · '))cov[muscle]=(cov[muscle]||0)+1
 let measure=k=>weekdays.filter(d=>d[k]!=null).map(d=>d[k]),avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1):'–'
@@ -255,7 +273,7 @@ return '<h1>Progress</h1>'+calendar()+`<section><strong>Latest weight</strong><d
 async function photo(file){if(!file||!allowed())return;let obj=r,previous=obj.photo;if(obj.photo&&!confirm('Replace this day’s photo?'))return;let img=new Image();img.src=URL.createObjectURL(file);await img.decode();URL.revokeObjectURL(img.src);let c=document.createElement('canvas'),s=Math.min(1,640/Math.max(img.width,img.height));c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);obj.photo=c.toDataURL('image/jpeg',.65);if(JSON.stringify(D).length>2100000){obj.photo=previous;alert('Photo storage nearly full. Keep your originals and remove some older in-app photos first.');return}save();render()}
 function erase(k){if(confirm('Delete this photo?')){delete D.days[k].photo;save();render()}}
 async function copyBrief(){
- const text='Help me plan a manageable gym session after a long break. My priority is feeling well enough to focus at work tomorrow. Week '+(week+1)+'. '+(wd===6?'Rest day.':session().map(x=>lifts[x.id][0]+' '+prescription(x)).join(', '))+'. Suggest how to keep this easy and what I can skip. Do not increase the workload.'
+ const text='Help me plan a manageable gym session after a long break. My priority is feeling well enough to focus at work tomorrow. Week '+(week+1)+'. '+(wd===sundayOffset()?'Rest day.':session().map(x=>lifts[x.id][0]+' '+prescription(x)).join(', '))+'. Suggest how to keep this easy and what I can skip. Do not increase the workload.'
  popup('Claude on Mac','<p>This copies only the selected routine. Paste it into Ask TJ on your Mac. Your key stays in Keychain. Review before sending.</p><textarea readonly style="width:100%;height:140px;font:inherit">'+esc(text)+'</textarea>'+btn('Copy routine','copyRoutine(this)','primary'))
 }
 async function copyRoutine(b){try{await navigator.clipboard.writeText($('textarea').value);b.textContent='Copied'}catch{$('textarea').select();b.textContent='Select Copy'}}
@@ -263,8 +281,8 @@ function coach(){let missed=Array.from({length:7},(_,j)=>plus(today(),-1-j)).fil
 return '<h1>TJ 2.0</h1>'+calendar()+personalCoach()+note()+`<section><strong class=accent>${missed>=2?'Comeback mode':'Your next move'}</strong><h2>${missed>=2?'Chal, bro. Ten minutes today.':kind+' · '+nice(dt)}</h2><p>${missed>=2?'Missed a couple of days? No catch-up marathon. Start small.':'Pack your bag and set your departure time. If you’re in pain or genuinely exhausted, rest.'}</p>${btn('Check in with coach','checkin()','primary')}</section><section>${line('Claude on Mac','copyBrief()','Copy this day’s routine without personal logs')}${line('No energy to cook','easy()')}${line('Reminders','reminders()')}${line('Voice, goals & schedule','settings()')}${line('Six-month plan','weeks()')}${line('Export log backup','backup()','JSON · excludes photos')}</section><p><a href="https://repdb.co" target=_blank rel=noopener>Exercise data by RepDB (repdb.co)</a></p><details><summary>Install & privacy</summary><p>iPhone Safari → Share → Add to Home Screen. Open the installed app before logging. Records live in this browser’s local storage, with no account or cloud sync. Clearing site data can erase them. Protect your device and backups. Local edits use rules. Claude is optional through your Mac. Timers and voice require the app open.</p></details>`}
 function download(name,data,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 function backup(){download('TJ-log.json',JSON.stringify(D,(k,v)=>k==='photo'?undefined:v,2),'application/json')}
-function settings(){popup('Your plan',`<form onsubmit="prefs(event)"><label>Coach calls you<input name=name maxlength=14 required value="${esc(D.name)}"></label><label>Start Monday<input type=date name=start required value="${D.start}"></label><label>Gym time<input type=time required name=gym value="${D.gym}"></label><label>Protein goal (g)<input name=goal required type=number min=1 max=500 value="${D.goal}"></label><label>Weight for lifts<select name=unit><option>${D.unit}</option><option>${D.unit==='kg'?'lb':'kg'}</option></select></label>${[['advance','Four strength days from week 9'],['voice','Spoken cues & rest alerts']].map(([k,l])=>'<label>'+l+'<select name='+k+'><option value=0>Off</option><option value=1 '+(D[k]?'selected':'')+'>On</option></select></label>').join('')}<p>Changing dates keeps logs on their original dates. Replace any exported reminders after schedule changes.</p>${btn('Save settings','','primary')}</form>`)}
-function prefs(e){e.preventDefault();let p=Object.fromEntries(new FormData(e.target));if(day(p.start).getDay()!==1)return alert('Choose a Monday.');Object.assign(D,p,{goal:+p.goal,voice:p.voice==='1',advance:p.advance==='1'});save();go(0,nowIndex());speak('Voice coaching is on.')}
+function settings(){popup('Your plan',`<form onsubmit="prefs(event)"><label>Coach calls you<input name=name maxlength=14 required value="${esc(D.name)}"></label><label>Start date (Friday or Monday)<input type=date name=start required value="${D.start}"></label><label>Gym time<input type=time required name=gym value="${D.gym}"></label><label>Protein goal (g)<input name=goal required type=number min=1 max=500 value="${D.goal}"></label><label>Weight for lifts<select name=unit><option>${D.unit}</option><option>${D.unit==='kg'?'lb':'kg'}</option></select></label>${[['advance','Four strength days from week 9'],['voice','Spoken cues & rest alerts']].map(([k,l])=>'<label>'+l+'<select name='+k+'><option value=0>Off</option><option value=1 '+(D[k]?'selected':'')+'>On</option></select></label>').join('')}<p>Changing dates keeps logs on their original dates. Replace any exported reminders after schedule changes.</p>${btn('Save settings','','primary')}</form>`)}
+function prefs(e){e.preventDefault();let p=Object.fromEntries(new FormData(e.target));if(![1,5].includes(day(p.start).getDay()))return alert('Choose a Friday or Monday.');Object.assign(D,p,{goal:+p.goal,voice:p.voice==='1',advance:p.advance==='1'});save();go(0,nowIndex());speak('Voice coaching is on.')}
 function reminders(){popup('Coach reminders',`<p>Gym at ${clock(gym())} · leave by ${clock(gym()-10)}. Pick one method to avoid duplicates.</p><section><h3>Calendar alerts</h3><p>Save the file and import into a new calendar on your Mac synced to iPhone. Includes supplement checks, gym alerts and Sunday weigh-ins. Replace earlier imports rather than adding duplicates. Calendar alerts cannot see your logs.</p>${btn('Download .ics','calendarFile()','primary')}</section><section><h3>Adaptive web push</h3><p>Requires a running Mac sender. On iPhone, install from Safari first. Enable, then transfer the private subscription file to your Mac. No workout logs are sent.</p>${btn('Enable & export subscription','subscribe()','wide')}${btn('Disable push','unsubscribe()','link')}<p id=msg></p></section>`)}
 function calendarFile(){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//TJ20//Coach//EN','CALSCALE:GREGORIAN'],stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
 const tasks=[['Omega-3 check with breakfast',570],['Optional greens check',720],['Protein and creatine check',900],['Check protein before extra shake',1290]]
@@ -273,7 +291,9 @@ function event(label,m,d,repeat=''){
  lines.push('BEGIN:VEVENT','UID:tj'+start+'-'+label.slice(0,4).replaceAll(' ','')+'@tj20','DTSTAMP:'+stamp,'DTSTART:'+start,'DURATION:PT5M',...(repeat?['RRULE:'+repeat]:[]),'SUMMARY:'+label,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+label,'TRIGGER:PT0M','END:VALARM','END:VEVENT')
 }
 for(const [label,m] of tasks)event(label,m,0,'FREQ=DAILY;COUNT=182')
-event('Sunday review and weigh-in',660,6,'FREQ=WEEKLY;COUNT=26')
+event('Baseline check before training',660,0)
+event('Final transformation review',660,181)
+event('Sunday review and weigh-in',660,sundayOffset(),'FREQ=WEEKLY;COUNT=26')
 formatPlan().forEach((type,d)=>{
  if(type==='strength'){event('Pack up. Time to leave for the gym',gym()-10,d);event('Bro - at the gym yet?',gym(),d)}
  if(type==='optional')event('Optional easy machines or rest',gym(),d)
