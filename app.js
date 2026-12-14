@@ -40,15 +40,65 @@ const purpose={
  'Cardio A':'Steady cross-training. Swap rowing for cycling if needed.',
  'Cardio B':'Light effort. Keep the stair block optional after leg day.'
 }
+// Freeze the chosen ramp on the first logged set. Prior saved sessions retain their original layout.
+const introNames=['Ease A','Easy mix','Ease B','Easy ride +','Ease C','Spin mix','Recovery']
+const introLifts=[
+ [[4,6],[22,4],[14,22]],
+ [[4,6,22],[22,14,29],[23,6,20]],
+ [[22,23,6,20],[26,14,29,11],[3,24,25,12]],
+ [[22,23,6,20,15],[26,14,29,11,19],[3,24,25,12,9]],
+ [[22,23,6,20,15,8],[26,14,29,32,28,11],[3,24,25,33,9,31]],
+ [sessions['Full A'],sessions['Full B'],sessions['Full C']]
+]
+for(let j of [0,2,4])sessions[introNames[j]]=[]
+function level(w){return D.repeat?.[w]??w}
+function introPlan(stage,j){
+ const cardio=stage===0?[[1,10],[34,6],[1,4]]:[[1,10],[34,8+stage*2],[1,6+stage]]
+ if(j%2===1){
+  if(j===3)cardio.reverse()
+  if(j===5)cardio[1][1]=Math.max(5,cardio[1][1]-3)
+  if(j===3)cardio[0][0]=34,cardio[1][0]=1,cardio[2][0]=34
+  if(stage>=3)cardio.splice(2,0,[j===3?37:18,0])
+  return cardio
+ }
+ const ids=introLifts[stage][j/2]
+ return [[1,stage===0?8:10],...ids.map(id=>[id,0]),[34,stage===0?8:10],[1,4]]
+}
+function repeatWeek(){
+ D.repeat??={}
+ const previous=level(week-1)
+ for(let w=week;w<26;w++)D.repeat[w]=previous+w-week
+ save();render()
+}
+function rampInfo(){
+ if(week<1||level(week-1)>=6||r.started||r.done)return ''
+ return '<p>Still sore enough to disrupt work? Rest today. When ready, keep last week’s volume for another week.</p>'+(level(week)===level(week-1)?'<strong>Repeating previous level</strong>':btn('Repeat last week’s level','repeatWeek()','wide'))
+}
 function schedule(i){
- const w=Math.floor(i/7), split=w>=8&&D.advance
+ const w=Math.floor(i/7), stage=level(w),split=stage>=8&&D.advance
+ if(stage<6)return {type:introNames[i%7],count:stage===0?1:2,stage,light:true}
  const type=(split?['Upper 1','Lower 1','Cardio A','Upper 2','Lower 2','Cardio B','Recovery']:['Full A','Bike mix','Full B','Cross train','Full C','Easy spin','Recovery'])[i%7]
- const light=[7,15,21,25].includes(w)
+ const light=[7,15,21,25].includes(stage)
  return {type,count:light||w<2?2:3,min:55,light}
 }
 function context(){
  week=Math.floor(ix/7);wd=ix%7;dt=plus(D.start,ix);r=D.days[dt]??={}
- let z=schedule(ix);kind=(['Easy walk','Easy ride'].includes(r.type)&&!r.done&&!r['log0-0']?z.type:r.type)||z.type;sets=r.count||z.count;minutes=z.min
+ let z=schedule(ix)
+ const logged=r.done||Object.keys(r).some(k=>k.startsWith('log')&&r[k])
+ const intro=wd!==6&&((!logged&&z.stage!=null)||r.stage!=null)
+ const stage=r.stage??z.stage
+ kind=(['Easy walk','Easy ride'].includes(r.type)&&!r.done&&!r['log0-0']?z.type:r.type)||z.type;sets=r.count||z.count;minutes=z.min
+ if(intro){
+  kind=introNames[wd]
+  sets=stage===0?1:2
+  const ids=introPlan(stage,wd)
+  plan=ids.map(([base,qty],i)=>{
+   const count=qty?1:stage===0?1:stage===1&&i>1||stage===2&&i>2||stage===3&&i>4?1:2
+   const swap=r.stage===stage?r['swap'+i]:undefined
+   return {id:swap??base,base,qty,count,index:i,stage}
+  })
+  return
+ }
  const legacy=!!r.type&&!purpose[kind]&&!circuits[kind]&&!/ [12]$/.test(kind)
  const ids=sessions[kind]
  let blocks=circuits[kind]||[]
@@ -66,13 +116,13 @@ const compound=id=>[3,4,6,14,22,23,24,25,26,29,32,33,41,42,45,46].includes(id)
 const range=id=>compound(id)?[8,12]:[18,19].includes(id)?[8,10]:[10,15]
 function prescription(x){
  if(x.qty)return x.qty+' min · '+(x.index===0?'Easy start':x.index===plan.length-1?'Cool down':'Conversational pace')
- return workSets(x)+' × '+range(x.id).join('–')+([16,18,19,21,32,46].includes(x.id)?' / side':'')+' · '+(compound(x.id)?120:75)+'s rest'
+ return workSets(x)+' × '+(x.stage===0?'8':range(x.id).join('–'))+([16,18,19,21,32,46].includes(x.id)?' / side':'')+' · '+(compound(x.id)?120:75)+'s rest'
 }
 function duration(){
  if(r.short)return 10
  return Math.round(plan.reduce((n,x)=>n+(x.qty||x.count*(compound(x.id)?2.65:2))+0.7,0))
 }
-const sum=()=>Object.values(r.food||{}).reduce((a,b)=>a+b,0),logs=()=>Object.keys(D.days).filter(k=>k<=today()).sort(),wins=()=>logs().filter(k=>D.days[k].done&&sessions[D.days[k].type]),status=()=>r.done?'Complete':r.rest?'Rest logged':kind==='Recovery'?'Rest day':r.started?'In progress':'Scheduled'
+const sum=()=>Object.values(r.food||{}).reduce((a,b)=>a+b,0),logs=()=>Object.keys(D.days).filter(k=>k<=today()).sort(),wins=()=>logs().filter(k=>D.days[k].done&&sessions[D.days[k].type]),status=()=>r.done?'Complete':r.rest?'Rest logged':kind==='Recovery'?'Rest day':r.started?'In progress':plan[0]?.stage!=null&&wd%2?'Optional':'Scheduled'
 function render(){
 context()
 nav.innerHTML=menu.map((n,i)=>btn(icon(i)+n,'go('+i+','+(i===0?'nowIndex()':'ix')+')',i===page?'accent':'')).join('')
@@ -87,17 +137,26 @@ function score(){
 let pts=(r.done||r.rest||wd===6&&r.review?35:0)+Math.min(25,Math.round(25*sum()/D.goal))+(r.review?10:0)+(r.smokes!=null?10:0)+(r.sleep!=null?10:0)+(r.food?.lunch!=null?10:0)
 return '<section><div class=row><strong>Daily consistency</strong><b>'+pts+' / 100</b></div>'+bar(pts,100)+'<small style="margin-top:9px">Training or recovery 35 · Protein 25 · Lunch, check-in, sleep and smoking log 10 each</small></section>'
 }
-function home(){let n=Array.from({length:7},(_,j)=>D.days[plus(dt,j-wd)]).filter(d=>d?.done).length, title=kind.replace(/^Full /,"Full body ").split(' '),first=title.shift(),tim=duration()
+function introText(){
+ return wd%2?'Optional easy machines. Keep the resistance low and chat comfortably. Rest instead if you are sore.':'Easy pace. Leave about four reps in reserve. No extra sets today. If soreness interferes with work, take a rest day.'
+}
+function home(){let n=Array.from({length:7},(_,j)=>D.days[plus(dt,j-wd)]).filter(d=>d?.done&&(level(week)>=6||sessions[d.type])).length, title=kind.replace(/^Full /,"Full body ").split(' '),first=title.shift(),tim=duration()
 return `<h1>${dt===today()?'Today':day(dt).toLocaleDateString('en-CA',{weekday:'long'})}, ${esc(D.name)}.</h1><p>${phases[phase(week)]} · Day ${ix+1} of 182 ${dt!==today()?' · '+nice(dt):''}</p>${calendar()}
 <article class=hero><strong>● &nbsp; ${status()}</strong><h1>${first}<br>${title.join(' ')}</h1><p>${plan.length?clock(gym())+' &nbsp;·&nbsp; ~'+tim+' min':'Sunday check-in'}</p>${btn((plan.length?(r.done?'Review':r.started?'Resume':'View')+' workout':'Weekly review')+'<b>→</b>',plan.length?'go(1)':'go(3)')}</article>
-<div class=grid><section onclick="go(2)"><strong>Protein</strong><span class=big>${sum()}</span> <small style="display:inline">/ ${D.goal} g</small>${bar(sum(),D.goal)}</section><section onclick="go(3)"><strong>Sessions</strong><span class=big>${n}</span> <small style="display:inline">/ 6 this week</small>${bar(n,6)}</section></div>
+<div class=grid><section onclick="go(2)"><strong>Protein</strong><span class=big>${sum()}</span> <small style="display:inline">/ ${D.goal} g</small>${bar(sum(),D.goal)}</section><section onclick="go(3)"><strong>${level(week)<6?'Lift days':'Sessions'}</strong><span class=big>${n}</span> <small style="display:inline">/ ${level(week)<6?3:6} this week</small>${bar(n,level(week)<6?3:6)}</section></div>
 <h2>Daily game plan</h2><section>${wd===6?line('Weigh in','metrics()','Before exercise or heat',tick(r.weight)):''}${line('Lunch break','go(2)','1:00 PM · Grab something easy',tick(r.food?.lunch))}${line('Office shake','go(2)','3:00 PM · Log what you drank',tick(r.food?.shake))}${plan.length?line('Gym check-in','checkin()',clock(gym()-10)+' · Time to leave',tick(r.arrived||r.done)):''}${line('Evening check-in','metrics()','Sleep, energy & smoking',tick(r.review))}</section>${score()}${note()}`}
-function note(){return '<p class=tip><b class=accent>TJ 2.0 &nbsp; / &nbsp; </b>'+ (r.done?'You showed up. Keep that promise again next session.':r.rest?'Recovery logged. Pick your next session and pack your bag.':wd===6?'Look at what you did this week. What made it easier to show up?':'Bro, give me the warm-up. Then decide how much you have in the tank.')+'</p>'}
+function note(){return '<p class=tip><b class=accent>TJ 2.0 &nbsp; / &nbsp; </b>'+ (r.done?'You showed up. Keep that promise again next session.':r.rest?'Recovery logged. Pick your next session and pack your bag.':plan[0]?.stage!=null&&wd%2?'Optional day. Rest is a valid choice.':wd===6?'Look at what you did this week. What made it easier to show up?':'Bro, give me the warm-up. Then decide how much you have in the tank.')+'</p>'}
 function allowed(){if(dt>today()){alert('This is a preview. Logging opens on '+nice(dt)+'.');return false}return true}
-function checkin(){popup('Are you at the gym yet?',`<p>Five minutes away, bro. What’s the move?</p>${line('I’m here','arrive()')}${line('Leaving now','go(1);startTimer(300)')}${line('Low motivation','shortSession()','10 easy bike minutes. Showing up counts.')}${line('Exhausted, unwell or in pain','restDay()','Skip training. Stop if anything hurts.')}`)}
+function checkin(){popup(plan[0]?.stage!=null&&wd%2?'Optional easy session':'Are you at the gym yet?',`<p>${plan[0]?.stage!=null&&wd%2?'Take the day off if you need it.':'Five minutes away, bro. What’s the move?'}</p>${line('I’m here','arrive()')}${line('Leaving now','go(1);startTimer(300)')}${line('Low motivation','shortSession()','10 easy bike minutes. Showing up counts.')}${line('Exhausted, unwell or in pain','restDay()','Skip training. Stop if anything hurts.')}`)}
 function arrive(){if(!allowed())return;r.arrived=true;start();go(1)}
 function restDay(){if(!allowed())return;if(r.done)return go(0);r.rest=true;r.done=false;save();go(0)}
-function start(){r.started=true;r.rest=false;r.type=kind;r.count=sets;save()}
+function freezeStage(){
+ if(plan[0]?.stage!=null&&r.stage==null){
+ for(const k of Object.keys(r))if(k.startsWith('swap'))delete r[k]
+ r.stage=plan[0].stage
+ }
+}
+function start(){freezeStage();r.started=true;r.rest=false;r.type=kind;r.count=sets;save()}
 function shortSession(){if(!allowed())return;if(r.done)return go(1);if(r.started&&!confirm('Switch to an easy spin? Your sets stay saved.'))return;r.short=true;r.started=true;r.rest=false;save();go(1)}
 function session(){return r.short?[{id:r['log99-0']?.move??1,qty:10,index:99}]:plan}
 function complete(x){return Array.from({length:workSets(x)},(_,j)=>r['log'+x.index+'-'+j]).filter(Boolean).length}
@@ -127,7 +186,7 @@ function station(x,j){
  return line(lifts[x.id][0],'exercise('+j+')',prescription(x)+(done?' · '+done+'/'+total:''),'<img class=thumb alt="" src="./form/'+lifts[x.id][6][0]+'">') .replace('</span>›','</span>'+(done===total?'✓':'›'))
 }
 function train(){let list=session(),all=list.every(x=>complete(x)===(workSets(x)))
-return '<div class=row><h1>'+kind.replace(/^Full /,'Full body ')+'</h1>'+btn('Library ↗','library()','link')+'</div>'+calendar()+note()+(list.length?`<section><div class=row><strong class=accent>${r.short?'Short session':status()}</strong>${btn('Check in','checkin()','link')}</div><h3>${duration()} min · ${schedule(ix).light?'Lighter week':'Gym session'}</h3><p>${r.short?'Easy effort.':purpose[kind]||(kind.startsWith('Upper')?'Press, pull and finish with arms.':'Legs, hips and core.')}</p><small>Leave 2–3 reps in reserve. Stop for pain, dizziness or unusual fatigue. Shorten any block as needed.</small>${list.map(station).join('')}</section>${btn(r.done?'Session saved ✓':all?'Finish workout':'Next exercise →',r.done?'go(3)':all?'finish()':'exercise('+list.findIndex(x=>complete(x)<(workSets(x)))+')','primary')}${!r.done?(r.short?btn('Return to full session',"update('short',false)",'link'):btn('Switch to 10 minutes','shortSession()','link')):''}`:'<section>Rest today. Take a comfortable walk if you like.'+line('Sunday assessment','metrics()')+'</section>')+recovery()+`<details><summary>How to progress</summary><p>Use a smooth, comfortable range. If all sets reach the top of their range twice with clean form, try the smallest weight increase. Use the same machine and unit for comparisons. Weeks 8, 16, 22 and 26 are lighter. Enable the four-day split in Settings after week 8 if recovery is good.</p></details>`}
+return '<div class=row><h1>'+kind.replace(/^Full /,'Full body ')+'</h1>'+btn('Library ↗','library()','link')+'</div>'+calendar()+note()+rampInfo()+(list.length?`<section><div class=row><strong class=accent>${r.short?'Short session':status()}</strong>${btn('Check in','checkin()','link')}</div><h3>${duration()} min · ${schedule(ix).light?'Lighter week':'Gym session'}</h3><p>${r.short?'Easy effort.':plan[0]?.stage!=null?introText():purpose[kind]||(kind.startsWith('Upper')?'Press, pull and finish with arms.':'Legs, hips and core.')}</p><small>${plan[0]?.stage==null?'Leave 2–3 reps in reserve. ':''}Stop for pain, dizziness or unusual fatigue. Shorten any block as needed.</small>${list.map(station).join('')}</section>${btn(r.done?'Session saved ✓':all?'Finish workout':'Next exercise →',r.done?'go(3)':all?'finish()':'exercise('+list.findIndex(x=>complete(x)<(workSets(x)))+')','primary')}${!r.done?(r.short?btn('Return to full session',"update('short',false)",'link'):btn('Switch to 10 minutes','shortSession()','link')):''}`:'<section>Rest today. Take a comfortable walk if you like.'+line('Sunday assessment','metrics()')+'</section>')+recovery()+`<details><summary>How to progress</summary><p>During the first six weeks add volume gradually. Only move up if everyday activities feel normal. After that use a smooth, comfortable range. If all sets reach the top of their range twice with clean form, try the smallest weight increase. Use the same machine and unit for comparisons. Weeks 8, 16, 22 and 26 are lighter. Enable the four-day split in Settings after week 8 if recovery is good.</p></details>`}
 function speak(t){if(D.voice&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}}
 function sameLift(z,id,k){
  if(z?.move!==id)return false
@@ -136,6 +195,8 @@ function sameLift(z,id,k){
  return !!(purpose[type]||circuits[type]||/ [12]$/.test(type))
 }
 function progression(id,x){
+if(x.stage===0)return '8 easy reps. Finish feeling like you could do 4 more. No extra sets.'
+if(x.stage<4)return 'Keep the load comfortable. Add the scheduled sets before increasing weight.'
 if(x.original)return 'Keep your previous load comfortable.'
 const [lo,hi]=range(id)
 let history=logs().filter(k=>k<dt).map(k=>Object.values(D.days[k]).filter(z=>sameLift(z,id,k)&&z.unit===D.unit)).filter(a=>a.length).slice(-2)
@@ -155,7 +216,7 @@ ${x.qty?btn('Start '+x.qty+' min timer','closePop();startTimer('+x.qty*60+')','w
 ${Array.from({length:workSets(x)},(_,i)=>{let z=r['log'+x.index+'-'+i];return '<div class=grid>'+(x.qty?'':`<input type=number min=0 step=any inputmode=decimal aria-label="Weight ${i+1}" id=w${i} placeholder="${D.unit}" value="${z?.load??(prev?.unit===D.unit?prev.load:'')}"><input type=number inputmode=numeric aria-label="Reps ${i+1}" id=p${i} placeholder="Reps" value="${z?.reps??''}">`)+btn(z?'Undo ✓':x.qty?'Mark complete':'Set '+(i+1),'logSet('+j+','+i+')',z?'active':'')+'</div>'}).join('')}
 <div class=options>${!complete(x)&&!r.short&&!r.done?[...new Set([x.base,alt,...(x.qty?[1,34,36,35]:[])])].filter(i=>i!==id).map(i=>btn((i===x.base?'Restore ':'Swap to ')+lifts[i][0],'swap('+j+','+i+')','link')).join(''):''}</div><small><a href="https://repdb.co" target="_blank" rel="noopener">Exercise data by RepDB (repdb.co)</a></small>`)
 speak(name+'. '+setup)}
-function swap(j,id){let x=session()[j];r.type=kind;r['swap'+x.index]=id;save();render();exercise(j)}
+function swap(j,id){freezeStage();let x=session()[j];r.type=kind;r['swap'+x.index]=id;save();render();exercise(j)}
 function logSet(j,i){if(!allowed())return;let x=session()[j],key='log'+x.index+'-'+i
 if(r[key]){delete r[key];r.done=false;save();render();exercise(j);return}
 let load=x.qty?0:$('#w'+i).value,reps=x.qty?0:Number($('#p'+i).value)
@@ -190,15 +251,20 @@ return '<h1>Progress</h1>'+calendar()+`<section><strong>Latest weight</strong><d
 <section><strong>Private photos · ${nice(dt)}</strong><p>Saved only on this device. Photos are excluded from backups.</p><input type=file accept="image/*" onchange="photo(this.files[0])">${keys.filter(k=>D.days[k].photo).reverse().map(k=>`<details><summary>${k}</summary><img loading=lazy class=photo src="${D.days[k].photo}">${btn('Delete photo',"erase('"+k+"')",'link')}</details>`).join('')}</section><details><summary>Check-in history</summary>${keys.filter(k=>D.days[k].review||D.days[k].done).reverse().map(k=>'<p>'+k+' · '+(D.days[k].done?D.days[k].short?'Short spin':D.days[k].type:'')+' '+Object.entries(fields).filter(([f])=>D.days[k][f]!=null).map(([f,l])=>l+' '+D.days[k][f]).join(' · ')+'</p>').join('')}</details>`}
 async function photo(file){if(!file||!allowed())return;let obj=r,previous=obj.photo;if(obj.photo&&!confirm('Replace this day’s photo?'))return;let img=new Image();img.src=URL.createObjectURL(file);await img.decode();URL.revokeObjectURL(img.src);let c=document.createElement('canvas'),s=Math.min(1,640/Math.max(img.width,img.height));c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);obj.photo=c.toDataURL('image/jpeg',.65);if(JSON.stringify(D).length>2100000){obj.photo=previous;alert('Photo storage nearly full. Keep your originals and remove some older in-app photos first.');return}save();render()}
 function erase(k){if(confirm('Delete this photo?')){delete D.days[k].photo;save();render()}}
+async function copyBrief(){
+ const text='Help me plan a manageable gym session after a long break. My priority is feeling well enough to focus at work tomorrow. Week '+(week+1)+'. '+(wd===6?'Rest day.':session().map(x=>lifts[x.id][0]+' '+prescription(x)).join(', '))+'. Suggest how to keep this easy and what I can skip. Do not increase the workload.'
+ popup('Claude on Mac','<p>This copies only the selected routine. Paste it into Ask TJ on your Mac. Your key stays in Keychain. Review before sending.</p><textarea readonly style="width:100%;height:140px;font:inherit">'+esc(text)+'</textarea>'+btn('Copy routine','copyRoutine(this)','primary'))
+}
+async function copyRoutine(b){try{await navigator.clipboard.writeText($('textarea').value);b.textContent='Copied'}catch{$('textarea').select();b.textContent='Select Copy'}}
 function coach(){let missed=Array.from({length:7},(_,j)=>plus(today(),-1-j)).filter(k=>k>=D.start&&k<=plus(D.start,181)&&sessions[schedule(diff(k,D.start)).type]&&!D.days[k]?.done&&!D.days[k]?.rest).length
-return '<h1>TJ 2.0</h1><p>Strict coach · On-device prompts</p>'+note()+`<section><strong class=accent>${missed>=2?'Comeback mode':'Your next move'}</strong><h2>${missed>=2?'Chal, bro. Ten minutes today.':kind+' · '+nice(dt)}</h2><p>${missed>=2?'Missed a couple of days? No catch-up marathon. Start small.':'Pack your bag and set your departure time. If you’re in pain or genuinely exhausted, rest.'}</p>${btn('Check in with coach','checkin()','primary')}</section><section>${line('No energy to cook','easy()')}${line('Reminders','reminders()')}${line('Voice, goals & schedule','settings()')}${line('Six-month plan','weeks()')}${line('Export log backup','backup()','JSON · excludes photos')}</section><p><a href="https://repdb.co" target=_blank rel=noopener>Exercise data by RepDB (repdb.co)</a></p><details><summary>Install & privacy</summary><p>iPhone Safari → Share → Add to Home Screen. Open the installed app before logging. Records live in this browser’s local storage, with no account or cloud sync. Clearing site data can erase them. Protect your device and backups. Coaching uses preset rules. Timers and voice require the app open.</p></details>`}
+return '<h1>TJ 2.0</h1><p>Strict coach · On-device prompts</p>'+note()+`<section><strong class=accent>${missed>=2?'Comeback mode':'Your next move'}</strong><h2>${missed>=2?'Chal, bro. Ten minutes today.':kind+' · '+nice(dt)}</h2><p>${missed>=2?'Missed a couple of days? No catch-up marathon. Start small.':'Pack your bag and set your departure time. If you’re in pain or genuinely exhausted, rest.'}</p>${btn('Check in with coach','checkin()','primary')}</section><section>${line('Claude on Mac','copyBrief()','Copy this day’s routine without personal logs')}${line('No energy to cook','easy()')}${line('Reminders','reminders()')}${line('Voice, goals & schedule','settings()')}${line('Six-month plan','weeks()')}${line('Export log backup','backup()','JSON · excludes photos')}</section><p><a href="https://repdb.co" target=_blank rel=noopener>Exercise data by RepDB (repdb.co)</a></p><details><summary>Install & privacy</summary><p>iPhone Safari → Share → Add to Home Screen. Open the installed app before logging. Records live in this browser’s local storage, with no account or cloud sync. Clearing site data can erase them. Protect your device and backups. Coaching uses preset rules. Timers and voice require the app open.</p></details>`}
 function download(name,data,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 function backup(){download('TJ-log.json',JSON.stringify(D,(k,v)=>k==='photo'?undefined:v,2),'application/json')}
 function settings(){popup('Your plan',`<form onsubmit="prefs(event)"><label>Coach calls you<input name=name maxlength=14 required value="${esc(D.name)}"></label><label>Start Monday<input type=date name=start required value="${D.start}"></label><label>Gym time<input type=time required name=gym value="${D.gym}"></label><label>Protein goal (g)<input name=goal required type=number min=1 max=500 value="${D.goal}"></label><label>Weight for lifts<select name=unit><option>${D.unit}</option><option>${D.unit==='kg'?'lb':'kg'}</option></select></label>${[['advance','Four strength days from week 9'],['voice','Spoken cues & rest alerts']].map(([k,l])=>'<label>'+l+'<select name='+k+'><option value=0>Off</option><option value=1 '+(D[k]?'selected':'')+'>On</option></select></label>').join('')}<p>Changing dates keeps logs on their original dates. Replace any exported reminders after schedule changes.</p>${btn('Save settings','','primary')}</form>`)}
 function prefs(e){e.preventDefault();let p=Object.fromEntries(new FormData(e.target));if(day(p.start).getDay()!==1)return alert('Choose a Monday.');Object.assign(D,p,{goal:+p.goal,voice:p.voice==='1',advance:p.advance==='1'});save();go(0,nowIndex());speak('Voice coaching is on.')}
 function reminders(){popup('Coach reminders',`<p>Gym at ${clock(gym())} · leave by ${clock(gym()-10)}. Pick one method to avoid duplicates.</p><section><h3>Calendar alerts</h3><p>Save the file and import into a new calendar on your Mac synced to iPhone. Includes 3 PM protein, gym departure, check-in, and Sunday weigh-in. Calendar alerts cannot see your logs.</p>${btn('Download .ics','calendarFile()','primary')}</section><section><h3>Adaptive web push</h3><p>Requires a running Mac sender. On iPhone, install from Safari first. Enable, then transfer the private subscription file to your Mac. No workout logs are sent.</p>${btn('Enable & export subscription','subscribe()','wide')}${btn('Disable push','unsubscribe()','link')}<p id=msg></p></section>`)}
 function calendarFile(){let lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//TJ20//Coach//EN','CALSCALE:GREGORIAN'],stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'
-for(let [label,m,d,count,freq] of [['Office protein check',900,0,182,'DAILY'],['Pack up. Time to leave for the gym',gym()-10,0,156,'WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA'],['Bro - at the gym yet?',gym(),0,156,'WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA'],['Sunday review and weigh-in',660,6,26,'WEEKLY']]){
+for(let [label,m,d,count,freq] of [['Office protein check',900,0,182,'DAILY'],['Pack up. Time to leave for the gym',gym()-10,0,78,'WEEKLY;BYDAY=MO,WE,FR'],['Bro - at the gym yet?',gym(),0,78,'WEEKLY;BYDAY=MO,WE,FR'],['Optional easy machines or rest',gym(),1,18,'WEEKLY;BYDAY=TU,TH,SA'],['Gym check-in',gym(),43,60,'WEEKLY;BYDAY=TU,TH,SA'],['Sunday review and weigh-in',660,6,26,'WEEKLY']]){
 let start=plus(D.start,d+Math.floor(m/1440)).replaceAll('-','')+'T'+pad(Math.floor((m+1440)%1440/60))+pad((m+1440)%60)+'00'
 lines.push('BEGIN:VEVENT','UID:tj'+start+'@tj20','DTSTAMP:'+stamp,'DTSTART:'+start,'DURATION:PT5M','RRULE:FREQ='+freq+';COUNT='+count,'SUMMARY:'+label,'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+label,'TRIGGER:PT0M','END:VALARM','END:VEVENT')}
 download('TJ-reminders.ics',[...lines,'END:VCALENDAR',''].join('\r\n'),'text/calendar')}
