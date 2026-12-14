@@ -124,6 +124,7 @@ function duration(){
 }
 const sum=()=>Object.values(r.food||{}).reduce((a,b)=>a+b,0),logs=()=>Object.keys(D.days).filter(k=>k<=today()).sort(),wins=()=>logs().filter(k=>D.days[k].done&&sessions[D.days[k].type]),status=()=>r.done?'Complete':r.rest?'Rest logged':kind==='Recovery'?'Rest day':r.started?'In progress':plan.length&&!sessions[kind]?'Optional':'Scheduled'
 function render(){
+ cancelMic()
 context();if(draft&&(!validActions(draft.actions)||dt!==draft.date))draft=null
 nav.innerHTML=menu.map((n,i)=>btn(icon(i)+n,'go('+i+','+(i===0?'nowIndex()':'ix')+')',i===page?'accent':'')).join('')
 main.innerHTML='<header><div class=brand><em>◢</em> TJ <b>2.0</b></div><div>'+btn(icon(5),'reminders()','','aria-label="Reminders"')+' '+btn(icon(6),'settings()','','aria-label="Settings"')+'</div></header>'+[home,train,fuel,progress,coach][page]()
@@ -281,7 +282,7 @@ download('TJ-reminders.ics',[...lines,'END:VCALENDAR',''].join('\r\n'),'text/cal
 async function subscribe(){try{if(!('Notification'in window)||await Notification.requestPermission()!=='granted')throw Error('Open the installed app and allow notifications.');let reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushKey});download('TJ-push.json',JSON.stringify({sub,gym:D.gym,start:D.start,days:formatPlan()}),'application/json');$('#msg').textContent='Subscription exported. Start the sender on your Mac.'}catch(e){$('#msg').textContent=e.message}}
 async function unsubscribe(){if(!navigator.serviceWorker)return;let sub=await (await navigator.serviceWorker.ready).pushManager.getSubscription();await sub?.unsubscribe();$('#msg').textContent='Push disabled.'}
 if('serviceWorker'in navigator){let controlled=!!navigator.serviceWorker.controller
-navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled&&!modal.open&&!timer)location.reload()})
+navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled&&!modal.open&&!timer&&!dictation&&!waiting)location.reload()})
 navigator.serviceWorker.register('./sw.js');navigator.serviceWorker.addEventListener('message',()=>go(0,nowIndex()))}
 render()
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&page===0&&!modal.open&&dt===plus(today(),-1))go(0,nowIndex())})

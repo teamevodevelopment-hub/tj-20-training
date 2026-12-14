@@ -86,12 +86,14 @@ function brief(){
  return {profile,selectedDate:dt,today:today(),lastWeightKg:D.days[last]?.weight,goal:D.goal,tiffinPreset:D.tiffin||0,proteinLogged:sum(),gym:D.gym,week:week+1,session:r.rest?'Rest':session().map(x=>[lifts[x.id][0],prescription(x)]),setsLogged:plan.map(x=>[lifts[x.id][0],Array.from({length:workSets(x)},(_,i)=>r['log'+x.index+'-'+i]).filter(Boolean)]),recent:past.map(k=>{const d=D.days[k];return [k,d.done?d.short?'Short':d.type:d.rest?'Rest':'',d.energy,d.sleep]}),recentColumns:['date','completed','energy','sleep'],allowed:choices(),recentConversation:chat.slice(-4).map(x=>[x.role,x.text.slice(0,450)])}
 }
 function personalCoach(){
- const active=linked()&&!!profile,pending=draft?.date===dt&&draft?.actions?.length
+ const active=linked(),pending=draft?.date===dt&&draft?.actions?.length
  return `<section class=ask><div class=row><strong class=accent>Ask TJ · ${active?'Mac paired':'On device'}</strong>${btn(active?'Disconnect':'Connect Mac',active?'unlinkMac()':'connectUI()','link')}</div>
  <small>Editing ${dt} · ${kind}</small>
  ${chat.slice(-4).map(x=>'<p class="bubble '+x.role+'">'+esc(x.text)+'</p>').join('')}
  ${pending?'<div class=propose><b>Review changes</b>'+draft.actions.map(a=>'<p>'+esc(actionLabel(a))+'</p>').join('')+'<div class=grid>'+btn('Cancel','cancelDraft()')+btn('Apply','applyDraft()','active')+'</div></div>':''}
- <textarea id=askText maxlength=1200 placeholder="Type or use keyboard dictation. Try “I weigh 112.5 kg” or “Tiffin 40 g”"></textarea>
+ <div class=voiceBox><textarea aria-label="Message to TJ" id=askText maxlength=1200 placeholder="Type or tap the mic…"></textarea>
+ <button id=tjMic aria-label="Dictate message" aria-pressed="false" onclick="toggleMic()" ${waiting?'disabled':''}><svg aria-hidden=true width=23 height=23 viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6"/></svg></button></div>
+ <small id=micHint role=status>Review before sending. Your browser may process speech online.</small>
  <div class=grid>${btn('Local update','sendAsk(false)','wide',waiting?'disabled':'')}${active?btn(waiting?'Asking…':'Ask Claude','sendAsk(true)','primary',waiting?'disabled':''):''}</div>
  <details><summary>How this works</summary><p>Local update understands weight with units, “Tiffin 40 g” for a preset, “Ate tiffin 40 g” for a meal, “Protein goal 120 g”, “Short workout” and “Rest today”. Nothing changes until you apply it.</p>
  <p>Ask Claude uses paid credits. It sends your message, coaching profile, recent conversation, selected session and its logged sets, latest weight, protein totals, past week’s sessions, sleep and energy through your Mac to Anthropic. No photos, address or private journal. Use advice as guidance. Changes affect the selected day unless marked as settings.</p>
@@ -108,7 +110,7 @@ function displayReply(message,reply,date){
  }
 }
 async function sendAsk(remote){
- if(waiting)return
+ if(waiting||dictation)return
  const message=$('#askText').value.trim(),date=dt
  if(!message||message.includes('sk-ant-'))return alert('Enter a message without any API key.')
  draft=null
@@ -160,3 +162,64 @@ function safetyCard(){
 function formatPlan(){
  return Array.from({length:182},(_,i)=>{const k=plus(D.start,i),d=D.days[k];return d?.rest?'rest':sessions[d?.type||schedule(i).type]?'strength':i%7===6?'rest':'optional'})
 }
+
+let dictation=null
+function cancelMic(){
+ const current=dictation
+ dictation=null
+ if(current){clearTimeout(current.timeout);try{current.rec.abort()}catch{}}
+}
+function toggleMic(){
+ const field=$('#askText'),button=$('#tjMic'),hint=$('#micHint')
+ if(!field||waiting)return
+ if(dictation){
+  button.disabled=true
+  hint.textContent='Finishing…'
+  const current=dictation
+  current.timeout=setTimeout(()=>{current.finish();try{current.rec.abort()}catch{}},3000)
+  try{current.rec.stop()}catch{current.finish()}
+  return
+ }
+ const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
+ const fallback='Tap the microphone on your iPhone keyboard to dictate here.'
+ if(!Recognition){hint.textContent=fallback;field.focus();return}
+ let rec
+ try{rec=new Recognition()}catch{hint.textContent=fallback;field.focus();return}
+ const prefix=field.value.trimEnd()
+ if(prefix.length>=1199){hint.textContent='Make room in your message first.';return}
+ const current={rec}
+ dictation=current
+ const sends=document.querySelectorAll('.ask .grid button')
+ function finish(message){
+  if(dictation!==current)return
+  clearTimeout(current.timeout)
+  dictation=null
+  field.readOnly=false
+  button.disabled=false
+  button.setAttribute('aria-pressed','false')
+  button.setAttribute('aria-label','Dictate message')
+  sends.forEach(b=>b.disabled=false)
+  hint.textContent=message||(field.value.trimEnd()===prefix?'No speech detected. Try again or use keyboard dictation.':'Check your words, then choose how to send.')
+ }
+ current.finish=finish
+ field.blur()
+ field.readOnly=true
+ sends.forEach(b=>b.disabled=true)
+ button.setAttribute('aria-pressed','true')
+ button.setAttribute('aria-label','Stop dictation')
+ hint.textContent='Starting microphone…'
+ rec.lang='en-CA'
+ rec.continuous=false
+ rec.interimResults=true
+ rec.onstart=()=>{if(dictation===current)hint.textContent='Listening… Tap the square to stop.'}
+ rec.onresult=e=>{
+  if(dictation!==current)return
+  const text=Array.from(e.results,x=>x[0].transcript.trim()).join(' ').trim()
+  field.value=[prefix,text].filter(Boolean).join(' ').slice(0,1200)
+  field.scrollTop=field.scrollHeight
+ }
+ rec.onend=()=>finish()
+ rec.onerror=e=>finish((e.error==='not-allowed'?'Microphone or speech access denied. ':e.error==='no-speech'?'No speech detected. ':'Speech recognition unavailable. ')+fallback)
+ try{rec.start()}catch{finish(fallback);field.focus()}
+}
+window.addEventListener('pagehide',()=>{if(dictation){const {rec,finish}=dictation;finish();try{rec.abort()}catch{}}})
